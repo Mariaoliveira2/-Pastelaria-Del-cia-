@@ -1,0 +1,373 @@
+<!-- Projeto: Pastel Keeper — Single-file HTML
+  Útil e único: gerenciador de receitas e controle de validade de pastéis
+  Funcionalidades:
+    - CRUD de receitas de pastéis (nome, tipo, ingredientes, tempo de preparo, validade, imagem)
+    - Timer/contagem regressiva para validade (shelf-life) com notificações visuais
+    - Busca, filtro por tipo (salgado/doce), ordenar, favoritar
+    - Salva tudo em localStorage (fica aberto "pela vida" no navegador)
+    - Impressão de cartão de receita
+    - Upload de imagem (armazena como dataURL)
+-->
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pastel Keeper — Gerenciador de Pastéis</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#f59e0b;--muted:#94a3b8;--glass: rgba(255,255,255,0.03)}
+    *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#071028 0%, #031022 100%);color:#e6eef8}
+    .wrap{max-width:1000px;margin:28px auto;padding:18px}
+    header{display:flex;gap:16px;align-items:center;margin-bottom:18px}
+    header h1{font-size:1.4rem;margin:0}
+    header p{margin:0;color:var(--muted);font-size:0.9rem}
+    .grid{display:grid;grid-template-columns:320px 1fr;gap:18px}
+    .card{background:var(--card);border-radius:14px;padding:14px;box-shadow:0 6px 20px rgba(2,6,23,0.6);}
+    label{display:block;font-size:0.85rem;margin:10px 0 6px;color:var(--muted)}
+    input[type=text],textarea,select,input[type=number],input[type=datetime-local]{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:var(--glass);color:inherit}
+    textarea{min-height:90px;resize:vertical}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:linear-gradient(90deg,var(--accent),#ffb86c);color:#09202a;border:none;cursor:pointer;font-weight:600}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    .list{display:flex;flex-direction:column;gap:10px}
+    .item{display:flex;gap:12px;align-items:center;padding:10px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);}
+    .thumb{width:80px;height:60px;border-radius:8px;object-fit:cover;background:linear-gradient(90deg,rgba(255,255,255,0.02),transparent);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:0.75rem}
+    .meta{flex:1}
+    .meta h3{margin:0;font-size:1rem}
+    .meta p{margin:4px 0 0;color:var(--muted);font-size:0.85rem}
+    .controls{display:flex;gap:6px}
+    .small{padding:6px 8px;border-radius:8px;border:none;cursor:pointer}
+    .fav{color:#ffcd34}
+    .searchRow{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    .filters{display:flex;gap:8px;flex-wrap:wrap}
+    .badge{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.03);color:var(--muted);font-size:0.85rem}
+    footer{margin-top:16px;color:var(--muted);font-size:0.85rem}
+    @media (max-width:880px){.grid{grid-template-columns:1fr;}.thumb{width:64px;height:48px}}
+    /* subtle pulse for expired */
+    .expired{border-left:4px solid #ef4444}
+    .soon{border-left:4px solid #f59e0b}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Pastel Keeper</h1>
+        <p>Gerencie receitas, validade e favoritos — tudo em um arquivo HTML. Salve na sua máquina para manter <em>sempre</em>.</p>
+      </div>
+      <div style="margin-left:auto;text-align:right">
+        <div class="badge">LocalStorage: <span id="storageStatus">—</span></div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Form / Controls -->
+      <section class="card" aria-labelledby="formTitle">
+        <h2 id="formTitle">Adicionar / Editar Pastel</h2>
+
+        <form id="recipeForm">
+          <input type="hidden" id="idField">
+          <label for="name">Nome</label>
+          <input id="name" type="text" placeholder="Pastel de queijo com catupiry" required>
+
+          <label for="type">Tipo</label>
+          <select id="type">
+            <option value="salgado">Salgado</option>
+            <option value="doce">Doce</option>
+            <option value="vegano">Vegano</option>
+          </select>
+
+          <label for="ingredients">Ingredientes (uma por linha)</label>
+          <textarea id="ingredients" placeholder="Queijo\nCatupiry\nMassa de pastel"></textarea>
+
+          <div style="display:flex;gap:8px;align-items:center">
+            <div style="flex:1">
+              <label for="prepTime">Tempo de preparo (min)</label>
+              <input id="prepTime" type="number" min="1" value="20">
+            </div>
+            <div style="flex:1">
+              <label for="shelfLife">Validade (horas após preparo)</label>
+              <input id="shelfLife" type="number" min="1" value="6">
+            </div>
+          </div>
+
+          <label for="image">Imagem (opcional)</label>
+          <input id="image" type="file" accept="image/*">
+
+          <label for="notes">Observações</label>
+          <textarea id="notes" placeholder="Ex.: assar 8 minutos em forno pré-aquecido 200°C"></textarea>
+
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button class="btn" id="saveBtn" type="submit">Salvar Pastel</button>
+            <button class="btn ghost" id="clearBtn" type="button">Limpar</button>
+            <button class="btn ghost" id="sampleBtn" type="button">Popular com exemplos</button>
+          </div>
+
+        </form>
+
+        <hr style="margin:12px 0;border:none;border-top:1px solid rgba(255,255,255,0.03)">
+
+        <div class="searchRow">
+          <input id="search" type="text" placeholder="Buscar por nome ou ingrediente" style="flex:1;padding:10px;border-radius:8px;background:var(--glass);border:1px solid rgba(255,255,255,0.03)">
+          <select id="sort" aria-label="Ordenar">
+            <option value="new">Mais recentes</option>
+            <option value="alpha">A → Z</option>
+            <option value="fav">Favoritos</option>
+          </select>
+        </div>
+
+        <div class="filters">
+          <button class="badge" data-filter="all">Todos</button>
+          <button class="badge" data-filter="salgado">Salgados</button>
+          <button class="badge" data-filter="doce">Doces</button>
+          <button class="badge" data-filter="vegano">Veganos</button>
+          <button class="badge" id="showExpired">Mostrar expirados</button>
+        </div>
+
+      </section>
+
+      <!-- List -->
+      <section>
+        <div class="card">
+          <h2>Minhas Receitas</h2>
+          <div id="list" class="list" aria-live="polite"></div>
+          <footer>
+            Dica: salve este arquivo no seu computador (Arquivo → Salvar como) para manter o projeto "aberto" por muito tempo. Você também pode exportar/importar JSON.
+            <div style="margin-top:8px;display:flex;gap:8px">
+              <button class="btn ghost" id="exportBtn">Exportar JSON</button>
+              <button class="btn ghost" id="importBtn">Importar JSON</button>
+              <input type="file" id="importFile" accept="application/json" style="display:none">
+              <button class="btn" id="printBtn">Imprimir Cartão</button>
+              <button class="btn ghost" id="clearAllBtn">Apagar Tudo</button>
+            </div>
+          </footer>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <template id="itemTpl">
+    <div class="item">
+      <div class="thumb">NO IMG</div>
+      <div class="meta">
+        <h3></h3>
+        <p class="desc"></p>
+        <p class="validInfo" style="font-size:0.8rem;margin-top:6px;color:var(--muted)"></p>
+      </div>
+      <div class="controls">
+        <button class="small" data-action="start">▶</button>
+        <button class="small" data-action="fav">★</button>
+        <button class="small" data-action="edit">✎</button>
+        <button class="small" data-action="del">🗑</button>
+      </div>
+    </div>
+  </template>
+
+  <script>
+    // UTILITIES
+    const $ = sel => document.querySelector(sel)
+    const byId = id => document.getElementById(id)
+
+    // STORAGE KEY
+    const KEY = 'pastel_keeper_v1'
+
+    // DOM
+    const form = byId('recipeForm')
+    const listEl = byId('list')
+    const storageStatus = byId('storageStatus')
+    const sampleBtn = byId('sampleBtn')
+    const clearBtn = byId('clearBtn')
+    const searchInput = byId('search')
+    const sortSelect = byId('sort')
+    const filterButtons = document.querySelectorAll('[data-filter]')
+    const showExpiredBtn = byId('showExpired')
+    const exportBtn = byId('exportBtn')
+    const importBtn = byId('importBtn')
+    const importFile = byId('importFile')
+    const printBtn = byId('printBtn')
+    const clearAllBtn = byId('clearAllBtn')
+
+    // state
+    let recipes = load() || []
+    let filter = 'all'
+    let showExpired = false
+
+    // initial
+    updateStorageStatus()
+    renderList()
+    startTicker()
+
+    // FORM HANDLERS
+    form.addEventListener('submit', async (e) =>{
+      e.preventDefault();
+      const id = byId('idField').value || cryptoRandomId()
+      const name = byId('name').value.trim()
+      const type = byId('type').value
+      const ingredients = byId('ingredients').value.split('\n').map(s=>s.trim()).filter(Boolean)
+      const prepTime = Number(byId('prepTime').value) || 0
+      const shelfLife = Number(byId('shelfLife').value) || 1
+      const notes = byId('notes').value.trim()
+      const createdAt = recipes.find(r=>r.id===id)?.createdAt || Date.now()
+      const imageData = await readImageData()
+
+      const obj = {id,name,type,ingredients,prepTime,shelfLife,notes,createdAt,imageData,fav:false,startedAt:null}
+      // replace or push
+      recipes = recipes.filter(r=>r.id!==id)
+      recipes.unshift(obj)
+      save()
+      renderList()
+      form.reset()
+      byId('idField').value=''
+    })
+
+    clearBtn.addEventListener('click', ()=>{form.reset();byId('idField').value='';})
+
+    sampleBtn.addEventListener('click', ()=>{
+      const samples = [
+        {id:cryptoRandomId(),name:'Pastel de Queijo e Catupiry',type:'salgado',ingredients:['Queijo muçarela','Catupiry','Massa de pastel'],prepTime:12,shelfLife:6,notes:'Fritar em óleo quente 180°C por 3-4 minutos',imageData:null,createdAt:Date.now(),fav:false,startedAt:null},
+        {id:cryptoRandomId(),name:'Pastel de Banana com Canela',type:'doce',ingredients:['Banana','Açúcar','Canela','Massa de pastel'],prepTime:10,shelfLife:12,notes:'Polvilhar açúcar e canela após fritar',imageData:null,createdAt:Date.now()-100000,fav:false,startedAt:null},
+        {id:cryptoRandomId(),name:'Pastel Vegano de Palmito',type:'vegano',ingredients:['Palmito','Tomate','Ervas','Massa vegana'],prepTime:15,shelfLife:8,notes:'Assar ou fritar — fica leve se assado',imageData:null,createdAt:Date.now()-200000,fav:true,startedAt:null}
+      ]
+      recipes = [...samples, ...recipes]
+      save();renderList();
+    })
+
+    // SEARCH / FILTER / SORT
+    searchInput.addEventListener('input', renderList)
+    sortSelect.addEventListener('change', renderList)
+    filterButtons.forEach(b=>b.addEventListener('click', ()=>{filter=b.dataset.filter;renderList()}))
+    showExpiredBtn.addEventListener('click', ()=>{showExpired=!showExpired; showExpiredBtn.style.opacity= showExpired?1:0.7; renderList()})
+
+    // EXPORT / IMPORT / PRINT / CLEAR ALL
+    exportBtn.addEventListener('click', ()=>{
+      const data = JSON.stringify({recipes, exportedAt:Date.now()}, null, 2)
+      const blob = new Blob([data],{type:'application/json'})
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a'); a.href=url; a.download='pastel_keeper_export.json'; a.click(); URL.revokeObjectURL(url)
+    })
+
+    importBtn.addEventListener('click', ()=>importFile.click())
+    importFile.addEventListener('change', (e)=>{
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader(); reader.onload = ()=>{
+        try{const obj = JSON.parse(reader.result); if(Array.isArray(obj.recipes)) {recipes = obj.recipes; save(); renderList(); alert('Importado com sucesso')} else {alert('JSON inválido')}}catch(err){alert('Erro ao importar: '+err.message)}
+      }; reader.readAsText(file)
+    })
+
+    printBtn.addEventListener('click', ()=>{
+      // print a single selected item (choose first favorite or first item)
+      const first = recipes.find(r=>r.fav) || recipes[0]
+      if(!first){alert('Nenhuma receita para imprimir.');return}
+      const w = window.open('', '_blank', 'width=600,height=800')
+      const html = generatePrintHTML(first)
+      w.document.write(html); w.document.close();
+    })
+
+    clearAllBtn.addEventListener('click', ()=>{
+      if(confirm('Apagar todas as receitas? Esta ação não pode ser desfeita.')){recipes=[];save();renderList()}
+    })
+
+    // RENDER
+    function renderList(){
+      listEl.innerHTML=''
+      const q = searchInput.value.trim().toLowerCase()
+      let data = recipes.slice()
+      // filter
+      if(filter!=='all') data = data.filter(r=>r.type===filter)
+      if(q) data = data.filter(r=> r.name.toLowerCase().includes(q) || r.ingredients.join(' ').toLowerCase().includes(q) || (r.notes||'').toLowerCase().includes(q))
+      if(!showExpired) data = data.filter(r=>!isExpired(r))
+      // sort
+      const sort = sortSelect.value
+      if(sort==='alpha') data.sort((a,b)=>a.name.localeCompare(b.name))
+      else if(sort==='fav') data.sort((a,b)=> (b.fav?1:0)-(a.fav?1:0))
+      else data.sort((a,b)=> b.createdAt - a.createdAt)
+
+      if(data.length===0){listEl.innerHTML='<div style="color:var(--muted);padding:18px;border-radius:10px;background:rgba(255,255,255,0.02)">Nenhum pastel encontrado.</div>';return}
+
+      const tpl = document.getElementById('itemTpl')
+      data.forEach(r=>{
+        const el = tpl.content.cloneNode(true)
+        const root = el.querySelector('.item')
+        const thumb = el.querySelector('.thumb')
+        const title = el.querySelector('h3')
+        const desc = el.querySelector('.desc')
+        const validInfo = el.querySelector('.validInfo')
+        title.textContent = r.name + (r.fav? ' ★':'')
+        desc.textContent = r.type + ' · ' + (r.ingredients[0]||'Sem ingredientes')
+        // thumbnail
+        if(r.imageData){ thumb.innerHTML = ''; const img = document.createElement('img'); img.src=r.imageData; img.alt=r.name; img.style.width='100%'; img.style.height='100%'; img.style.borderRadius='8px'; img.style.objectFit='cover'; thumb.appendChild(img)}
+
+        // validity info
+        const vb = validityBadge(r)
+        validInfo.innerHTML = vb
+        // expired styling
+        if(isExpired(r)) root.classList.add('expired')
+        else if(isSoon(r)) root.classList.add('soon')
+
+        // actions
+        root.querySelector('[data-action="start"]').addEventListener('click', ()=>{
+          if(r.startedAt){r.startedAt=null;} else {r.startedAt = Date.now();}
+          save(); renderList();
+        })
+        root.querySelector('[data-action="fav"]').addEventListener('click', ()=>{r.fav=!r.fav; save(); renderList()})
+        root.querySelector('[data-action="edit"]').addEventListener('click', ()=>{populateForm(r)})
+        root.querySelector('[data-action="del"]').addEventListener('click', ()=>{ if(confirm('Excluir receita?')){recipes = recipes.filter(x=>x.id!==r.id);save();renderList()} })
+
+        listEl.appendChild(el)
+      })
+    }
+
+    // TIMER / TICKER: update validity every 15s
+    let tickerInterval
+    function startTicker(){ if(tickerInterval) clearInterval(tickerInterval); tickerInterval = setInterval(()=>{renderList(); updateStorageStatus()},15000)}
+
+    // VALIDITY logic: compute expiry = (startedAt || createdAt) + shelfLife hours
+    function expiryTimestamp(r){ const start = r.startedAt || r.createdAt; return start + (r.shelfLife||1)*3600*1000 }
+    function msToNice(ms){ if(ms<=0) return 'Expirado'; const h = Math.floor(ms/3600000); const m = Math.floor((ms%3600000)/60000); return `${h}h ${m}m` }
+    function isExpired(r){ return Date.now() > expiryTimestamp(r) }
+    function isSoon(r){ const ms = expiryTimestamp(r)-Date.now(); return ms>0 && ms < 3600000 } // less than 1h
+    function validityBadge(r){ const exp = expiryTimestamp(r); const diff = exp - Date.now(); if(diff<=0) return 'Status: <strong>Expirado</strong>' + ` · validade terminou em ${new Date(exp).toLocaleString()}`; if(r.startedAt) return 'Desde início: '+msToNice(diff); return 'Pronto em: '+msToNice(diff) }
+
+    // FORM helpers
+    function populateForm(r){ byId('idField').value=r.id; byId('name').value=r.name; byId('type').value=r.type; byId('ingredients').value=r.ingredients.join('\n'); byId('prepTime').value=r.prepTime; byId('shelfLife').value=r.shelfLife; byId('notes').value=r.notes }
+
+    async function readImageData(){ const file = byId('image').files[0]; if(!file) return null; return await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>res(null); fr.readAsDataURL(file) }) }
+
+    // STORAGE
+    function save(){ try{ localStorage.setItem(KEY, JSON.stringify(recipes)); updateStorageStatus(); }catch(e){ alert('Erro ao salvar: '+e.message) } }
+    function load(){ try{ const raw=localStorage.getItem(KEY); return raw? JSON.parse(raw): null }catch(e){return null} }
+    function updateStorageStatus(){ try{ const used = JSON.stringify(localStorage).length; storageStatus.textContent = used+' bytes'; }catch(e){storageStatus.textContent='não disponível'} }
+
+    // HELPERS
+    function cryptoRandomId(){ return 'p_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4) }
+
+    // PRINT HTML for single recipe
+    function generatePrintHTML(r){ const ing = r.ingredients.map(i=>`<li>${escapeHtml(i)}</li>`).join('')
+      return `
+        <html><head><meta charset="utf-8"><title>Cartão - ${escapeHtml(r.name)}</title>
+        <style>body{font-family:Arial;background:#fff;color:#111;padding:20px} .card{max-width:520px;margin:0 auto;border:1px solid #eee;padding:18px;border-radius:8px} h1{margin:0 0 8px} ul{margin-top:8px}</style>
+        </head><body>
+          <div class="card">
+            <h1>${escapeHtml(r.name)}</h1>
+            <p><strong>Tipo:</strong> ${escapeHtml(r.type)}</p>
+            <p><strong>Tempo de preparo:</strong> ${r.prepTime} min</p>
+            <p><strong>Validade:</strong> ${r.shelfLife} horas</p>
+            <h3>Ingredientes</h3>
+            <ul>${ing}</ul>
+            <h3>Observações</h3>
+            <p>${escapeHtml(r.notes||'—')}</p>
+            <p style="margin-top:12px;color:#666;font-size:12px">Impressão: ${new Date().toLocaleString()}</p>
+          </div>
+        </body></html>
+      ` }
+
+    function escapeHtml(s){ if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+    // small: check expirations regularly and show notification (visual only)
+    function checkNotifications(){ // could enhance with Web Notifications if user allows
+      const expired = recipes.filter(r=>isExpired(r))
+      if(expired.length>0){ document.title = `(${expired.length}) Pastéis expirados — Pastel Keeper` } else { document.title = 'Pastel Keeper — Gerenciador de Pastéis' }
+    }
+    setInterval(checkNotifications,20000)
